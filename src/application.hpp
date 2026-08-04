@@ -35,7 +35,7 @@ struct LightningSim : pez::AppFramework
     void onInitializeGUI() override
     {
         viewer = m_root->createChild<SimulationViewer>();
-        
+
         setGUIScale(1.5f);
     }
 

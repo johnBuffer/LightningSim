@@ -30,8 +30,9 @@ struct SimulationRenderer
         auto const& grid = simulation->grid;
         for (int32_t y = 0; y < grid.height; ++y) {
             for (int32_t x = 0; x < grid.width; ++x) {
-                size_t const quad_idx = static_cast<size_t>(y * grid.width + x);
-                cells_va.setQuadColor(quad_idx, chargeToColor(grid.get(x, y).charge));
+                size_t const  quad_idx = static_cast<size_t>(y * grid.width + x);
+                Cell const&   cell     = grid.get(x, y);
+                cells_va.setQuadColor(quad_idx, cellToColor(cell));
             }
         }
     }
@@ -42,6 +43,18 @@ struct SimulationRenderer
     }
 
 private:
+    sf::Color cellToColor(Cell const& cell) const
+    {
+        if (cell.conductive && !cell.infinite_charge) {
+            // Leader is dim cyan; strike flashes bright yellow-white.
+            if (simulation->isStriking()) {
+                return sf::Color{255, 255, 220};
+            }
+            return sf::Color{120, 200, 255};
+        }
+        return chargeToColor(cell.charge);
+    }
+
     /// Maps normalized charge [-1, 1] to blue / black / red
     static sf::Color chargeToColor(float const charge)
     {

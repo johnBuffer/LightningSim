@@ -1,13 +1,19 @@
 #pragma once
 
 
-/// Represents on unit of space in the finite element simulation
+/// Represents one unit of space in the finite element simulation
 struct Cell
 {
-    /// Whether the charge of this cell can vary
+    /// Whether the charge of this cell is a fixed reservoir
     bool  infinite_charge = false;
+    /// Part of an electrode or discharge channel
+    bool  conductive      = false;
     /// Normalized charge in [-1, 1] (negative / positive)
     float charge          = 0.0f;
+    /// Electric potential (solved each update)
+    float potential       = 0.0f;
+    /// Electric field magnitude |E|
+    float field           = 0.0f;
     /// The temperature in Celsius
     float temperature     = 0.0f;
     /// The humidity percentage
