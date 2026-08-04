@@ -1,4 +1,5 @@
 #pragma once
+#include <algorithm>
 #include "SFML/Graphics/RenderTarget.hpp"
 #include "peztool/utils/render/quad_vertex_array.hpp"
 #include "simulation/simulation.hpp"
@@ -21,11 +22,36 @@ struct SimulationRenderer
                 cells_va.createAlignedRectangle(quad_idx, {1.0f, 1.0f}, {x + 0.5f, y + 0.5f});
             }
         }
-        cells_va.setAllQuadColor(sf::Color::White);
+        update();
     }
 
-    void render(sf::RenderTarget& target, sf::RenderStates states)
+    void update()
+    {
+        auto const& grid = simulation->grid;
+        for (int32_t y = 0; y < grid.height; ++y) {
+            for (int32_t x = 0; x < grid.width; ++x) {
+                size_t const quad_idx = static_cast<size_t>(y * grid.width + x);
+                cells_va.setQuadColor(quad_idx, chargeToColor(grid.get(x, y).charge));
+            }
+        }
+    }
+
+    void render(sf::RenderTarget& target, sf::RenderStates states) const
     {
         target.draw(cells_va.asDrawable(), states);
+    }
+
+private:
+    /// Maps normalized charge [-1, 1] to blue / black / red
+    static sf::Color chargeToColor(float const charge)
+    {
+        float const c = std::clamp(charge, -1.0f, 1.0f);
+        auto const  to_u8 = [](float const v) {
+            return static_cast<uint8_t>(v * 255.0f);
+        };
+        if (c >= 0.0f) {
+            return {to_u8(c), 0, 0};
+        }
+        return {0, 0, to_u8(-c)};
     }
 };

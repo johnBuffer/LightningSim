@@ -6,7 +6,7 @@ struct Cell
 {
     /// Whether the charge of this cell can vary
     bool  infinite_charge = false;
-    /// The actual charge
+    /// Normalized charge in [-1, 1] (negative / positive)
     float charge          = 0.0f;
     /// The temperature in Celsius
     float temperature     = 0.0f;
