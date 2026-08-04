@@ -1,14 +1,16 @@
 #pragma once
-#include "peztool/gui/widget.hpp"
-#include "peztool/gui/theme.hpp"
-#include "peztool/gui/grab.hpp"
-#include "peztool/utils/number_generator.hpp"
-
+#include "./simulation_renderer.hpp"
 #include "./widget_helper.hpp"
+#include "peztool/gui/grab.hpp"
+#include "peztool/gui/theme.hpp"
+#include "peztool/gui/widget.hpp"
+#include "peztool/utils/number_generator.hpp"
 
 
 struct SimulationViewer : ui::Widget
 {
+    static Vec2i constexpr simulation_size{160, 90};
+
     using Ptr = std::shared_ptr<SimulationViewer>;
 
     sf::Font const& font_regular{*pez::GApp::getFont("font_regular")};
@@ -16,9 +18,13 @@ struct SimulationViewer : ui::Widget
 
     pez::RealNumberGenerator<float> local_rng;
 
-    explicit
-    SimulationViewer()
+    Simulation         simulation;
+    SimulationRenderer simulation_renderer;
+
+    explicit SimulationViewer()
         : Widget{ui::Size::stretch(), ui::Size::stretch(), ui::theme::margin}
+        , simulation{simulation_size}
+        , simulation_renderer{simulation}
     {
         setDebugName("SimulationViewer");
         // Viewport
@@ -32,6 +38,7 @@ struct SimulationViewer : ui::Widget
     {
         m_viewport.updateTransform();
 
+        simulation.update(dt);
     }
 
     void onDraw(sf::RenderTarget& target, sf::RenderStates states) const override

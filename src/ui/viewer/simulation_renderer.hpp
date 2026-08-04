@@ -1,0 +1,31 @@
+#pragma once
+#include "SFML/Graphics/RenderTarget.hpp"
+#include "peztool/utils/render/quad_vertex_array.hpp"
+#include "simulation/simulation.hpp"
+
+
+struct SimulationRenderer
+{
+    Simulation const*    simulation = nullptr;
+    pez::QuadVertexArray cells_va;
+
+    explicit
+    SimulationRenderer(Simulation const& simulation_)
+        : simulation{&simulation_}
+        , cells_va{static_cast<size_t>(simulation_.grid.width * simulation_.grid.height)}
+    {
+        auto const& grid = simulation_.grid;
+        for (int32_t y = 0; y < grid.height; ++y) {
+            for (int32_t x = 0; x < grid.width; ++x) {
+                size_t const quad_idx = static_cast<size_t>(y * grid.width + x);
+                cells_va.createAlignedRectangle(quad_idx, {1.0f, 1.0f}, {x + 0.5f, y + 0.5f});
+            }
+        }
+        cells_va.setAllQuadColor(sf::Color::White);
+    }
+
+    void render(sf::RenderTarget& target, sf::RenderStates states)
+    {
+        target.draw(cells_va.asDrawable(), states);
+    }
+};
