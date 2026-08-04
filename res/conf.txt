@@ -1,0 +1,48 @@
+# The window size
+window_size = 1920, 1080
+# Window mode
+fullscreen = 0
+# The number of threads to use for the simulation (avoid using 1, it can currently deadlock)
+thread_count = 16
+
+# These parameters will be ignored in demo
+
+# The number of agents in the simulation
+population_size = 1000
+# The duration of an iteration
+max_iteration_time = 15.0
+
+# The starting seed for the training
+seed_offset = 0
+# The number of iterations between two genomes saves. If no improvement has been made, the save is skipped
+best_save_period = 1
+# The maximum number of iterations to wait for improvement. If no improvement occur, start a new exploration
+patience = 30
+
+# The maximum force a muscle can exert
+muscle_max_force = 100.0
+# A coefficient applied to muscle contraction to speed it up
+muscle_contraction_speed = 15.0
+# The energy reserve of muscles
+muscle_energy_reserve = 5000.0
+# The ratio of energy reserve capacity regenerated per second
+muscle_recovery_rate = 1.0
+# If set to 1, agents will not be penalized for joint inversion
+allow_inverted_joints = 0
+
+# The proportion of the population passed to the next generation without mutation
+elite_ratio = 0.3
+# The probability of adding a new node during the mutation phase
+new_node_proba = 0.1
+# The probability of adding a new node connection the mutation phase
+new_conn_proba = 0.8
+# The probability of replacing a weight with a new one
+new_value_proba = 0.2
+# The range used when picking new weights
+weight_range = 2.0
+# The multiplier  applied to the weight range for fine mutations
+weight_small_range = 0.05
+# The number of consecutive mutations applied during the mutation phase
+mut_count = 2
+# The maximum number of hidden neurons in the network
+max_hidden_nodes = 30
