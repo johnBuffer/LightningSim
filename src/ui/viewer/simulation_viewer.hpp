@@ -1,4 +1,5 @@
 #pragma once
+#include <algorithm>
 #include "./simulation_renderer.hpp"
 #include "./widget_helper.hpp"
 #include "peztool/gui/grab.hpp"
@@ -39,11 +40,14 @@ struct SimulationViewer : ui::Widget
         m_viewport.updateTransform();
 
         simulation.update(dt);
+        simulation_renderer.update();
     }
 
     void onDraw(sf::RenderTarget& target, sf::RenderStates states) const override
     {
         states.transform *= m_viewport.getTransformNoAutoUpdate();
+
+        simulation_renderer.render(target, states);
 
         BlurGUI::update();
     }
@@ -68,9 +72,18 @@ struct SimulationViewer : ui::Widget
 
     void resetViewport()
     {
-        m_camera_position = {0.0f, 0.0f};
+        Vec2f const sim_size{
+            static_cast<float>(simulation_size.x),
+            static_cast<float>(simulation_size.y)
+        };
+        Vec2f const view_size = getSize();
+        float const zoom = (view_size.x > 0.0f && view_size.y > 0.0f)
+            ? std::min(view_size.x / sim_size.x, view_size.y / sim_size.y)
+            : 1.0f;
+
+        m_camera_position = sim_size * 0.5f;
         m_viewport.setViewPosition(m_camera_position);
-        m_viewport.setZoom(1.0f);
+        m_viewport.setZoom(zoom);
     }
 
     void onLayoutResize(Vec2f const size) override
