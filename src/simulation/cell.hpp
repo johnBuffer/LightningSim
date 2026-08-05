@@ -1,4 +1,5 @@
 #pragma once
+#include "peztool/utils/vec.hpp"
 
 
 /// Represents one unit of space in the finite element simulation
@@ -12,8 +13,8 @@ struct Cell
     float charge          = 0.0f;
     /// Electric potential (solved each update)
     float potential       = 0.0f;
-    /// Electric field magnitude |E|
-    float field           = 0.0f;
+    /// Electric field vector E
+    Vec2f field           = {};
     /// The temperature in Celsius
     float temperature     = 0.0f;
     /// The humidity percentage

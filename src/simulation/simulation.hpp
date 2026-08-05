@@ -129,7 +129,7 @@ private:
 
                 float const ex = 0.5f * (left - right);
                 float const ey = 0.5f * (up - down);
-                grid.get(x, y).field = std::sqrt(ex * ex + ey * ey);
+                grid.get(x, y).field = {ex, ey};
             }
         }
     }
@@ -191,7 +191,7 @@ private:
             if (from.potential > 0.0f) {
                 return;
             }
-            float const e = cell.field;
+            float const e = std::sqrt(cell.field.x * cell.field.x + cell.field.y * cell.field.y);
             if (e < breakdown_threshold) {
                 return;
             }
@@ -230,7 +230,7 @@ private:
         Cell& cell = grid.get(chosen->x, chosen->y);
         cell.conductive = true;
         cell.potential  = -1.0f;
-        cell.charge     = std::clamp(cell.charge - 0.2f, -1.0f, 1.0f);
+        cell.charge     = -1.0f;
 
         // Strike if this cell touches the positive ground electrode.
         auto const touchesGround = [&](int32_t const x, int32_t const y) {
