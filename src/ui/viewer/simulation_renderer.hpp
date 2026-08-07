@@ -85,10 +85,46 @@ private:
     sf::Color cellToColor(AirCell const& cell) const
     {
         CellData const& data = cell.curr_data;
-        if (data.conductivity > 0.0f && !cell.infinite_charge) {
-            return sf::Color{255, 255, 220};
+        if (data.temperature > 800.0f) {
+            return temperatureToColor(data.temperature);
         }
         return chargeToColor(data.charge_density);
+    }
+
+    /// Approximate black-body color and visible intensity from temperature in kelvin.
+    static sf::Color temperatureToColor(float const temperature)
+    {
+        float const kelvin = std::clamp(temperature, 1000.0f, 40000.0f);
+        float const t = kelvin / 100.0f;
+
+        float red = 255.0f;
+        if (t > 66.0f) {
+            red = 329.698727446f * std::pow(t - 60.0f, -0.1332047592f);
+        }
+
+        float green = 288.1221695283f * std::pow(t - 60.0f, -0.0755148492f);
+        if (t <= 66.0f) {
+            green = 99.4708025861f * std::log(t) - 161.1195681661f;
+        }
+
+        float blue = 255.0f;
+        if (t < 66.0f) {
+            blue = t <= 19.0f
+                ? 0.0f
+                : 138.5177312231f * std::log(t - 10.0f) - 305.0447927307f;
+        }
+
+        float const intensity = std::sqrt(std::clamp(
+            (temperature - 800.0f) / (30000.0f - 800.0f),
+            0.0f,
+            1.0f
+        ));
+        auto const to_u8 = [intensity](float const component) {
+            return static_cast<uint8_t>(
+                std::clamp(component, 0.0f, 255.0f) * intensity
+            );
+        };
+        return {to_u8(red), to_u8(green), to_u8(blue)};
     }
 
     /// Maps normalized charge [-1, 1] to blue / black / red
