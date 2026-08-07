@@ -2,3 +2,5 @@
 .idea/
 cmake-build-*/
 build/
+.cache/
+build_*/

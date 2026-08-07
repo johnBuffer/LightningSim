@@ -52,6 +52,7 @@ struct LightningSim : pez::AppFramework
         // Textures
         store.registerTexture("res/soft_circle.png", "light");
         store.registerTexture("res/soft_circle_dark.png", "dark");
+        store.registerTexture("res/arrow.png", "field_arrow");
     }
 
     void onTick() override

@@ -88,5 +88,20 @@ struct Grid
     {
         data[y * width + x] = obj;
     }
+
+    /** Iterates on all cells
+     *
+     * @tparam TCallable Inferred, the callable's type
+     * @param callable The callback to use for each cell, required signature void(int32_t x, int32_t y)
+     */
+    template<typename TCallable>
+    void forEachCell(TCallable&& callable)
+    {
+        for (int32_t y{0}; y < height; ++y) {
+            for (int32_t x{0}; x < width; ++x) {
+                callable(x, y, get(x, y));
+            }
+        }
+    }
 };
 }

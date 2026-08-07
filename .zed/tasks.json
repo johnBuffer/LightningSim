@@ -1,0 +1,40 @@
+[
+  {
+    "label": "Build DEBUG (CMake)",
+    "command": "sh",
+    "args": ["scripts/build_cmake.sh", "Debug"],
+    "use_new_terminal": true,
+    "allow_concurrent_runs": false
+  },
+  {
+    "label": "Build RELEASE (CMake)",
+    "command": "sh",
+    "args": ["scripts/build_cmake.sh", "Release"],
+    "use_new_terminal": true,
+    "allow_concurrent_runs": false
+  },
+  {
+    "label": "Run DEBUG",
+    "command": "sh",
+    "args": ["scripts/run_cmake.sh", "Debug"],
+    "use_new_terminal": true
+  },
+  {
+    "label": "Run RELEASE",
+    "command": "sh",
+    "args": ["scripts/run_cmake.sh", "Release"],
+    "use_new_terminal": true
+  },
+  {
+    "label": "Format current file (clang-format)",
+    "command": "clang-format",
+    "args": ["-i", "$ZED_FILE"],
+    "reveal": "never"
+  },
+  {
+    "label": "Preview current Markdown (Pandoc)",
+    "command": "pandoc \"$ZED_FILE\" --standalone --mathjax -o /tmp/zed-markdown-preview.html && open /tmp/zed-markdown-preview.html",
+    "use_new_terminal": false,
+    "reveal": "never"
+  }
+]

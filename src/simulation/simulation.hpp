@@ -3,10 +3,9 @@
 #include <cmath>
 #include <vector>
 
+#include "./cell.hpp"
 #include "peztool/utils/grid.hpp"
 #include "peztool/utils/number_generator.hpp"
-
-#include "./cell.hpp"
 
 
 struct Simulation
@@ -17,257 +16,208 @@ struct Simulation
     static float constexpr growth_eta = 1.5f;
     /// Minimum |E| to consider a neighbor for breakdown
     static float constexpr breakdown_threshold = 0.02f;
+    /// Conductivity assigned to an established leader channel
+    static float constexpr leader_conductivity = 1.0f;
+    /// Conductivity above which a cell belongs to the leader
+    static float constexpr leader_threshold = 0.5f;
+    static float constexpr cloud_potential  = -1.0f;
+    static float constexpr ground_potential = 1.0f;
     /// Leader steps attempted per update
-    static int32_t constexpr growths_per_update = 2;
+    static int32_t constexpr growths_per_update = 1;
     /// Frames to hold the bright flash after a strike
     static int32_t constexpr strike_hold_frames = 40;
     /// Weak charge bleed from electrodes into adjacent air
     static float constexpr charge_inject_rate = 0.15f;
 
-    pez::Grid<Cell>                 grid;
+    pez::Grid<AirCell>              grid;
     pez::RealNumberGenerator<float> rng;
 
-    [[nodiscard]]
-    bool isStriking() const
-    {
-        return m_strike_timer > 0;
-    }
-
-    explicit
-    Simulation(Vec2i const size)
+    explicit Simulation(Vec2i const size)
         : grid{size.x, size.y}
     {
+        grid.forEachCell([](int32_t, int32_t, AirCell& cell) {
+            cell.breakdown_field = breakdown_threshold;
+        });
+
         // Top row: cloud (negative). Bottom row: ground (positive).
         // Both are infinite reservoirs and fixed-potential electrodes.
         for (int32_t x = 0; x < grid.width; ++x) {
-            Cell& cloud = grid.get(x, 0);
-            cloud.infinite_charge = true;
-            cloud.conductive      = true;
-            cloud.charge          = -1.0f;
-            cloud.potential       = -1.0f;
+            AirCell& cloud                 = grid.get(x, 0);
+            cloud.infinite_charge          = true;
+            cloud.curr_data.charge_density = -1.0f;
+            cloud.curr_data.potential      = cloud_potential;
+            cloud.curr_data.conductivity   = leader_conductivity;
+            cloud.next_data                = cloud.curr_data;
 
-            Cell& ground = grid.get(x, grid.height - 1);
-            ground.infinite_charge = true;
-            ground.conductive      = true;
-            ground.charge          = 1.0f;
-            ground.potential       = 1.0f;
+            AirCell& ground                 = grid.get(x, grid.height - 1);
+            ground.infinite_charge          = true;
+            ground.curr_data.charge_density = 1.0f;
+            ground.curr_data.potential      = ground_potential;
+            ground.curr_data.conductivity   = leader_conductivity;
+            ground.next_data                = ground.curr_data;
         }
     }
 
-    void update(float const dt)
+    void update(float const)
     {
-        if (m_strike_timer > 0) {
-            --m_strike_timer;
-            if (m_strike_timer == 0) {
-                neutralizeChannel();
-                clearChannel();
-            }
-            return;
-        }
-
         solvePotential();
         computeField();
-        injectCharge(dt);
 
-        bool struck = false;
-        for (int32_t i = 0; i < growths_per_update; ++i) {
-            struck = growLeader() || struck;
-        }
-
-        if (struck) {
-            // Keep the channel lit; neutralize only when the flash ends.
-            m_strike_timer = strike_hold_frames;
+        for (int32_t growth = 0; growth < growths_per_update; ++growth) {
+            if (!growLeader()) {
+                break;
+            }
+            // The new conductive geometry changes both potential and field.
+            solvePotential();
+            computeField();
         }
     }
 
 private:
-    int32_t m_strike_timer = 0;
-
     void solvePotential()
     {
-        // Jacobi-style Laplace solve on free air; conductive cells keep fixed potential.
+        // Jacobi solve. Reservoir cells retain their fixed potential while free cells read current and write next
         for (int32_t iter = 0; iter < potential_iterations; ++iter) {
-            for (int32_t y = 0; y < grid.height; ++y) {
-                for (int32_t x = 0; x < grid.width; ++x) {
-                    Cell& cell = grid.get(x, y);
-                    if (cell.conductive) {
-                        continue;
-                    }
-
-                    float sum   = 0.0f;
-                    int   count = 0;
-                    if (x > 0) {
-                        sum += grid.get(x - 1, y).potential;
-                        ++count;
-                    }
-                    if (x + 1 < grid.width) {
-                        sum += grid.get(x + 1, y).potential;
-                        ++count;
-                    }
-                    if (y > 0) {
-                        sum += grid.get(x, y - 1).potential;
-                        ++count;
-                    }
-                    if (y + 1 < grid.height) {
-                        sum += grid.get(x, y + 1).potential;
-                        ++count;
-                    }
-                    cell.potential = sum / static_cast<float>(count);
+            grid.forEachCell([this](int32_t x, int32_t y, AirCell& cell) {
+                cell.next_data = cell.curr_data;
+                if (cell.infinite_charge || cell.curr_data.conductivity >= leader_threshold) {
+                    return;
                 }
-            }
+
+                float   neighbor_potential = 0.0f;
+                int32_t neighbor_count     = 0;
+
+                if (x > 0) {
+                    neighbor_potential += grid.get(x - 1, y).curr_data.potential;
+                    ++neighbor_count;
+                }
+                if (x + 1 < grid.width) {
+                    neighbor_potential += grid.get(x + 1, y).curr_data.potential;
+                    ++neighbor_count;
+                }
+                if (y > 0) {
+                    neighbor_potential += grid.get(x, y - 1).curr_data.potential;
+                    ++neighbor_count;
+                }
+                if (y + 1 < grid.height) {
+                    neighbor_potential += grid.get(x, y + 1).curr_data.potential;
+                    ++neighbor_count;
+                }
+
+                if (neighbor_count > 0) {
+                    cell.next_data.potential = (neighbor_potential + cell.curr_data.charge_density) / static_cast<float>(neighbor_count);
+                }
+            });
+
+            grid.forEachCell([](int32_t, int32_t, AirCell& cell) {
+                std::swap(cell.curr_data, cell.next_data);
+            });
         }
     }
 
     void computeField()
     {
-        for (int32_t y = 0; y < grid.height; ++y) {
-            for (int32_t x = 0; x < grid.width; ++x) {
-                float const left  = grid.get(std::max(x - 1, 0), y).potential;
-                float const right = grid.get(std::min(x + 1, grid.width - 1), y).potential;
-                float const up    = grid.get(x, std::max(y - 1, 0)).potential;
-                float const down  = grid.get(x, std::min(y + 1, grid.height - 1)).potential;
+        grid.forEachCell([this](int32_t x, int32_t y, AirCell& cell) {
+            float const left  = grid.get(std::max(x - 1, 0), y).curr_data.potential;
+            float const right = grid.get(std::min(x + 1, grid.width - 1), y).curr_data.potential;
+            float const up    = grid.get(x, std::max(y - 1, 0)).curr_data.potential;
+            float const down  = grid.get(x, std::min(y + 1, grid.height - 1)).curr_data.potential;
 
-                float const ex = 0.5f * (left - right);
-                float const ey = 0.5f * (up - down);
-                grid.get(x, y).field = {ex, ey};
-            }
-        }
+            cell.curr_data.electric_field = {
+                0.5f * (left - right),
+                0.5f * (up - down),
+            };
+        });
     }
 
-    void injectCharge(float const dt)
-    {
-        // Soft bleed from electrodes so charge coloring shows buildup.
-        float const amount = charge_inject_rate * dt;
-        for (int32_t y = 1; y < grid.height - 1; ++y) {
-            for (int32_t x = 0; x < grid.width; ++x) {
-                Cell& cell = grid.get(x, y);
-                if (cell.conductive) {
-                    continue;
-                }
-
-                float inject = 0.0f;
-                if (grid.get(x, y - 1).infinite_charge) {
-                    inject += grid.get(x, y - 1).charge;
-                }
-                if (grid.get(x, y + 1).infinite_charge) {
-                    inject += grid.get(x, y + 1).charge;
-                }
-                if (x > 0 && grid.get(x - 1, y).infinite_charge) {
-                    inject += grid.get(x - 1, y).charge;
-                }
-                if (x + 1 < grid.width && grid.get(x + 1, y).infinite_charge) {
-                    inject += grid.get(x + 1, y).charge;
-                }
-
-                if (inject != 0.0f) {
-                    cell.charge = std::clamp(cell.charge + inject * amount, -1.0f, 1.0f);
-                }
-            }
-        }
-    }
-
-    /// Grows the negative leader one cell. Returns true if it touched ground.
     bool growLeader()
     {
         struct Candidate
         {
-            int32_t x = 0;
-            int32_t y = 0;
-            float   weight = 0.0f;
+            int32_t x;
+            int32_t y;
+            float   weight;
         };
+
+        bool leader_exists = false;
+        grid.forEachCell([&leader_exists](int32_t, int32_t, AirCell const& cell) {
+            if (!cell.infinite_charge && cell.curr_data.conductivity >= leader_threshold) {
+                leader_exists = true;
+            }
+        });
 
         std::vector<Candidate> candidates;
-        float                  weight_sum = 0.0f;
-
-        auto const tryAdd = [&](int32_t const x, int32_t const y, Cell const& from) {
-            if (x < 0 || x >= grid.width || y < 0 || y >= grid.height) {
-                return;
-            }
-            Cell const& cell = grid.get(x, y);
-            if (cell.conductive) {
-                return;
-            }
-            // Only advance from the negative electrode / leader.
-            if (from.potential > 0.0f) {
-                return;
-            }
-            float const e = std::sqrt(cell.field.x * cell.field.x + cell.field.y * cell.field.y);
-            if (e < breakdown_threshold) {
-                return;
-            }
-            float const w = std::pow(e, growth_eta);
-            candidates.push_back({x, y, w});
-            weight_sum += w;
-        };
+        float                  total_weight = 0.0f;
 
         for (int32_t y = 0; y < grid.height; ++y) {
             for (int32_t x = 0; x < grid.width; ++x) {
-                Cell const& cell = grid.get(x, y);
-                if (!cell.conductive || cell.potential > 0.0f) {
+                AirCell const& cell = grid.get(x, y);
+                if (cell.infinite_charge || cell.curr_data.conductivity >= leader_threshold) {
                     continue;
                 }
-                tryAdd(x - 1, y, cell);
-                tryAdd(x + 1, y, cell);
-                tryAdd(x, y - 1, cell);
-                tryAdd(x, y + 1, cell);
+
+                bool connected = false;
+                for (int32_t dy = -1; dy <= 1 && !connected; ++dy) {
+                    for (int32_t dx = -1; dx <= 1; ++dx) {
+                        if ((dx == 0 && dy == 0) || x + dx < 0 || x + dx >= grid.width || y + dy < 0 || y + dy >= grid.height) {
+                            continue;
+                        }
+
+                        AirCell const& neighbor = grid.get(x + dx, y + dy);
+                        if (leader_exists) {
+                            connected = !neighbor.infinite_charge && neighbor.curr_data.conductivity >= leader_threshold;
+                        } else {
+                            connected = neighbor.infinite_charge && neighbor.curr_data.charge_density < 0.0f;
+                        }
+
+                        if (connected) {
+                            break;
+                        }
+                    }
+                }
+
+                if (!connected) {
+                    continue;
+                }
+
+                Vec2f const& field     = cell.curr_data.electric_field;
+                float const  magnitude = std::sqrt(field.x * field.x + field.y * field.y);
+                float const  excess    = std::max(0.0f, magnitude - cell.breakdown_field);
+                if (excess <= 0.0f) {
+                    continue;
+                }
+
+                float const weight = std::pow(excess, growth_eta);
+                candidates.push_back({x, y, weight});
+                total_weight += weight;
             }
         }
 
-        if (candidates.empty() || weight_sum <= 0.0f) {
+        if (candidates.empty() || total_weight <= 0.0f) {
             return false;
         }
 
-        float pick = rng.getUnder(weight_sum);
-        Candidate const* chosen = &candidates.front();
-        for (Candidate const& c : candidates) {
-            pick -= c.weight;
-            if (pick <= 0.0f) {
-                chosen = &c;
+        float            selection = rng.getUnder(total_weight);
+        Candidate const* selected  = &candidates.back();
+        for (Candidate const& candidate: candidates) {
+            selection -= candidate.weight;
+            if (selection <= 0.0f) {
+                selected = &candidate;
                 break;
             }
         }
 
-        Cell& cell = grid.get(chosen->x, chosen->y);
-        cell.conductive = true;
-        cell.potential  = -1.0f;
-        cell.charge     = -1.0f;
+        grid.forEachCell([](int32_t, int32_t, AirCell& cell) {
+            cell.next_data = cell.curr_data;
+        });
 
-        // Strike if this cell touches the positive ground electrode.
-        auto const touchesGround = [&](int32_t const x, int32_t const y) {
-            if (x < 0 || x >= grid.width || y < 0 || y >= grid.height) {
-                return false;
-            }
-            Cell const& n = grid.get(x, y);
-            return n.conductive && n.potential > 0.0f;
-        };
+        AirCell& selected_cell               = grid.get(selected->x, selected->y);
+        selected_cell.next_data.conductivity = leader_conductivity;
+        selected_cell.next_data.potential    = cloud_potential;
 
-        return touchesGround(chosen->x - 1, chosen->y)
-            || touchesGround(chosen->x + 1, chosen->y)
-            || touchesGround(chosen->x, chosen->y - 1)
-            || touchesGround(chosen->x, chosen->y + 1);
-    }
-
-    void neutralizeChannel()
-    {
-        for (int32_t y = 1; y < grid.height - 1; ++y) {
-            for (int32_t x = 0; x < grid.width; ++x) {
-                Cell& cell = grid.get(x, y);
-                if (cell.conductive) {
-                    cell.charge = 0.0f;
-                }
-            }
-        }
-    }
-
-    void clearChannel()
-    {
-        for (int32_t y = 1; y < grid.height - 1; ++y) {
-            for (int32_t x = 0; x < grid.width; ++x) {
-                Cell& cell = grid.get(x, y);
-                if (cell.conductive) {
-                    cell.conductive = false;
-                }
-            }
-        }
+        grid.forEachCell([](int32_t, int32_t, AirCell& cell) {
+            std::swap(cell.curr_data, cell.next_data);
+        });
+        return true;
     }
 };
