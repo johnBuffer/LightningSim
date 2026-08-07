@@ -1,7 +1,6 @@
 #pragma once
 #include <algorithm>
 #include <cmath>
-#include <vector>
 
 #include "./cell.hpp"
 #include "peztool/utils/grid.hpp"
@@ -14,6 +13,8 @@ struct Simulation
     static int32_t constexpr potential_iterations = 30;
     /// How strongly |E| biases leader growth
     static float constexpr growth_eta = 1.5f;
+    /// Rate scale for independent tip ionization: P = 1 - exp(-rate * excess^eta)
+    static float constexpr ionization_rate = 40.0f;
     /// Minimum |E| to consider a neighbor for breakdown
     static float constexpr breakdown_threshold = 0.02f;
     /// Conductivity assigned to an established leader channel
@@ -295,91 +296,71 @@ private:
 
     bool growLeader()
     {
-        struct Candidate
-        {
-            int32_t x;
-            int32_t y;
-            float   weight;
-        };
-
         bool leader_exists = false;
         grid.forEachCell([&leader_exists](int32_t, int32_t, AirCell const& cell) {
-            if (!cell.infinite_charge && cell.curr_data.conductivity >= leader_threshold) {
+            if (!cell.infinite_charge &&
+                cell.curr_data.conductivity >= leader_threshold) {
                 leader_exists = true;
             }
         });
 
-        std::vector<Candidate> candidates;
-        float                  total_weight = 0.0f;
+        bool any_ionized = false;
+        grid.forEachCell([this, leader_exists, &any_ionized](
+                             int32_t x,
+                             int32_t y,
+                             AirCell& cell
+                         ) {
+            if (cell.infinite_charge ||
+                cell.curr_data.conductivity >= leader_threshold) {
+                return;
+            }
 
-        for (int32_t y = 0; y < grid.height; ++y) {
-            for (int32_t x = 0; x < grid.width; ++x) {
-                AirCell const& cell = grid.get(x, y);
-                if (cell.infinite_charge || cell.curr_data.conductivity >= leader_threshold) {
-                    continue;
-                }
+            bool connected = false;
+            for (int32_t dy = -1; dy <= 1 && !connected; ++dy) {
+                for (int32_t dx = -1; dx <= 1; ++dx) {
+                    if ((dx == 0 && dy == 0) || x + dx < 0 ||
+                        x + dx >= grid.width || y + dy < 0 ||
+                        y + dy >= grid.height) {
+                        continue;
+                    }
 
-                bool connected = false;
-                for (int32_t dy = -1; dy <= 1 && !connected; ++dy) {
-                    for (int32_t dx = -1; dx <= 1; ++dx) {
-                        if ((dx == 0 && dy == 0) || x + dx < 0 || x + dx >= grid.width || y + dy < 0 || y + dy >= grid.height) {
-                            continue;
-                        }
+                    AirCell const& neighbor = grid.get(x + dx, y + dy);
+                    if (leader_exists) {
+                        connected = !neighbor.infinite_charge &&
+                            neighbor.curr_data.conductivity >= leader_threshold;
+                    } else {
+                        connected = neighbor.infinite_charge &&
+                            neighbor.curr_data.charge_density < 0.0f;
+                    }
 
-                        AirCell const& neighbor = grid.get(x + dx, y + dy);
-                        if (leader_exists) {
-                            connected = !neighbor.infinite_charge && neighbor.curr_data.conductivity >= leader_threshold;
-                        } else {
-                            connected = neighbor.infinite_charge && neighbor.curr_data.charge_density < 0.0f;
-                        }
-
-                        if (connected) {
-                            break;
-                        }
+                    if (connected) {
+                        break;
                     }
                 }
-
-                if (!connected) {
-                    continue;
-                }
-
-                Vec2f const& field     = cell.curr_data.electric_field;
-                float const  magnitude = std::sqrt(field.x * field.x + field.y * field.y);
-                float const  excess    = std::max(0.0f, magnitude - cell.breakdown_field);
-                if (excess <= 0.0f) {
-                    continue;
-                }
-
-                float const weight = std::pow(excess, growth_eta);
-                candidates.push_back({x, y, weight});
-                total_weight += weight;
             }
-        }
 
-        if (candidates.empty() || total_weight <= 0.0f) {
-            return false;
-        }
-
-        float            selection = rng.getUnder(total_weight);
-        Candidate const* selected  = &candidates.back();
-        for (Candidate const& candidate: candidates) {
-            selection -= candidate.weight;
-            if (selection <= 0.0f) {
-                selected = &candidate;
-                break;
+            if (!connected) {
+                return;
             }
-        }
 
-        grid.forEachCell([](int32_t, int32_t, AirCell& cell) {
-            cell.next_data = cell.curr_data;
+            Vec2f const& field = cell.curr_data.electric_field;
+            float const magnitude =
+                std::sqrt(field.x * field.x + field.y * field.y);
+            float const excess =
+                std::max(0.0f, magnitude - cell.breakdown_field);
+            if (excess <= 0.0f) {
+                return;
+            }
+
+            float const probability = 1.0f - std::exp(
+                -ionization_rate * std::pow(excess, growth_eta)
+            );
+            if (rng.get() < probability) {
+                cell.curr_data.conductivity = leader_conductivity;
+                any_ionized                 = true;
+            }
         });
 
-        AirCell& selected_cell               = grid.get(selected->x, selected->y);
-        selected_cell.next_data.conductivity = leader_conductivity;
-
-        grid.forEachCell([](int32_t, int32_t, AirCell& cell) {
-            std::swap(cell.curr_data, cell.next_data);
-        });
-        return true;
+        return any_ionized;
     }
 };
