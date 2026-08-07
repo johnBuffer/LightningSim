@@ -56,6 +56,11 @@ public:
     {
         return getRange(-width, width) * 0.5f;
     }
+
+    bool proba(float const p)
+    {
+        return get() < p;
+    }
 };
 
 
